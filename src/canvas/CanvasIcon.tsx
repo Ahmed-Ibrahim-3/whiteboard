@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 
 export type IconName = 'selection' | 'hand' | 'pen' | 'highlighter' | 'eraser' | 'rectangle' | 'ellipse' |
-  'diamond' | 'line' | 'arrow' | 'text' | 'image' | 'note' | 'style' | 'settings' | 'fit' | 'search' | 'download' | 'close';
+  'diamond' | 'line' | 'arrow' | 'text' | 'image' | 'note' | 'style' | 'settings' | 'fit' | 'search' | 'download' | 'close' |
+  'frame' | 'laser' | 'fill' | 'code' | 'layers' | 'more';
 
 const paths: Record<IconName, ReactNode> = {
   selection: <path d="m5 3 14 9-7 1-3 7-4-17Z" />,
@@ -23,6 +24,12 @@ const paths: Record<IconName, ReactNode> = {
   search: <><circle cx="10" cy="10" r="6" /><path d="m15 15 6 6" /></>,
   download: <path d="M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5" />,
   close: <path d="m6 6 12 12 M6 18 18 6" />,
+  frame: <path d="M9 3v18 M15 3v18 M3 9h18 M3 15h18" />,
+  laser: <><path d="m4 20 10-10 M15 4V2 M19 6l2-2 M21 10h2" /><circle cx="16" cy="8" r="2" /></>,
+  fill: <path d="m5 3 8 8 M3 12l8-8 8 8-7 7a2 2 0 0 1-2 0l-7-7Z M3 12h16 M20 16s-2 2-2 4a2 2 0 0 0 4 0c0-2-2-4-2-4Z" />,
+  code: <path d="m8 6-6 6 6 6 M16 6l6 6-6 6 M14 4l-4 16" />,
+  layers: <path d="m12 3 10 6-10 6L2 9l10-6Z M2 13l10 6 10-6 M2 17l10 6 10-6" />,
+  more: <><circle cx="4" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="20" cy="12" r="1" /></>,
 };
 
 export function CanvasIcon({ name }: { name: IconName }) {

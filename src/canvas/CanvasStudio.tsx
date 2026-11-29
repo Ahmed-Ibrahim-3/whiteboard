@@ -3,7 +3,11 @@ import { CanvasAdapter } from './CanvasAdapter';
 import { CanvasIcon } from './CanvasIcon';
 import type { IconName } from './CanvasIcon';
 import { defaultCanvasView } from './types';
-import type { CanvasDocument, CanvasHandle, CanvasSelection, CanvasTool, CanvasView } from './types';
+import type { CanvasDocument, CanvasElementInfo, CanvasHandle, CanvasScene, CanvasSelection, CanvasTool, CanvasView } from './types';
+import type { ResearchMetadata } from '../boards/storage';
+import { CanvasResearchMarkers } from '../research/CanvasResearchMarkers';
+import { CodeBlockDialog } from './CodeBlockDialog';
+import type { CodeBlock } from './codeBlock';
 import './studio.css';
 
 interface Props {
@@ -11,9 +15,13 @@ interface Props {
   onChange(document: CanvasDocument): void;
   onSelectionChange(selection: CanvasSelection | null): void;
   onReady(): void;
+  research: Readonly<Record<string, ResearchMetadata>>;
+  selectedElementId?: string;
+  onElementsChange(elements: readonly CanvasElementInfo[]): void;
+  onResearchOpen(): void;
 }
 
-type Popover = 'style' | 'settings' | 'shapes' | null;
+type Popover = 'style' | 'settings' | 'shapes' | 'tools' | 'layers' | null;
 const inks = [
   ['Forest', '#304d43'], ['Graphite', '#3e4149'], ['Blue', '#426b9f'],
   ['Rose', '#b86161'], ['Ochre', '#c29437'],
@@ -28,6 +36,15 @@ const toolGroups = [
   [{ tool: 'selection', label: 'Select', key: 'V' }, { tool: 'hand', label: 'Pan', key: 'H' }],
   [{ tool: 'pen', label: 'Pen', key: 'P' }, { tool: 'highlighter', label: 'Highlight', key: 'J' }, { tool: 'eraser', label: 'Erase', key: 'E' }],
 ] as const;
+const extraTools = [
+  { tool: 'frame', label: 'Frame', key: 'F' }, { tool: 'laser', label: 'Laser pointer', key: 'K' },
+  { tool: 'fill', label: 'Fill colour', key: 'B' }, { tool: 'image', label: 'Image', key: '9' },
+] as const;
+const penPresets = [
+  { name: 'Pencil', strokeWidth: 1, opacity: 65 },
+  { name: 'Pen', strokeWidth: 2, opacity: 100 },
+  { name: 'Brush', strokeWidth: 8, opacity: 100 },
+];
 const toolHints: Partial<Record<CanvasTool, string>> = {
   hand: 'Drag to explore your canvas',
   eraser: 'Brush over an element to erase it',
@@ -38,17 +55,30 @@ const toolHints: Partial<Record<CanvasTool, string>> = {
   diamond: 'Drag to draw a diamond.',
   line: 'Drag to draw a line.',
   image: 'Choose an image, then click to place it.',
+  frame: 'Drag around objects to group them in a frame.',
+  laser: 'Drag to point with a fading trail.',
+  fill: 'Click inside a shape to fill it. Change the colour in Style.',
 };
 export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudio(props, forwardedRef) {
   const engine = useRef<CanvasHandle | null>(null);
   const [view, setView] = useState(defaultCanvasView);
   const [ready, setReady] = useState(false);
+  const [scene, setScene] = useState<CanvasScene>({ elements: [], width: 0, height: 0, isEditing: false });
+  const lastScene = useRef('');
+  const lastElements = useRef('');
+  const handleScene = useCallback((next: CanvasScene) => {
+    const signature = JSON.stringify(next);
+    if (signature !== lastScene.current) { lastScene.current = signature; setScene(next); }
+    const elements = next.elements.map(({ id, type, label, canEditText }) => ({ id, type, label, canEditText }));
+    const elementsSignature = JSON.stringify(elements);
+    if (elementsSignature !== lastElements.current) { lastElements.current = elementsSignature; props.onElementsChange(elements); }
+  }, [props.onElementsChange]);
   const [popover, setPopover] = useState<Popover>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [codeEditor, setCodeEditor] = useState<{ initial: CodeBlock; id?: string } | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const lastView = useRef('');
   const handleView = useCallback((next: CanvasView) => {
-    // Pointer movement must not re-render the app-owned controls.
     const signature = JSON.stringify(next);
     if (signature !== lastView.current) { lastView.current = signature; setView(next); }
   }, []);
@@ -80,6 +110,12 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
     setPopover(current => current === next ? null : next);
   }
   function chooseTool(tool: CanvasTool) { engine.current?.setTool(tool); setPopover(null); }
+  function openCodeEditor(id?: string) {
+    const initial = id ? engine.current?.readCodeBlock(id) : { code: '', language: 'javascript' as const };
+    if (!initial) return;
+    setPopover(null);
+    setCodeEditor({ initial, id });
+  }
   function toolButton(tool: CanvasTool, label: string, key: string) {
     return <button key={tool} className="studio-tool" aria-label={`${label} (${key})`} title={`${label} · ${key}`}
       aria-pressed={view.tool === tool} disabled={!ready} onClick={() => chooseTool(tool)}>
@@ -88,14 +124,19 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
   }
   const shape = shapes.find(item => item.tool === view.tool) ?? shapes[0];
   const isShape = shapes.some(item => item.tool === view.tool);
-  const widthOptions = view.tool === 'highlighter' || view.style.strokeWidth > 4 ? [8, 16, 24] : [1, 2, 4];
-  const toolHint = toolHints[view.tool] ?? 'Select a tool to start drawing';
+  const widthOptions = view.tool === 'highlighter' ? [8, 16, 24] : [1, 2, 4, 8];
+  const toolHint = toolHints[view.tool];
+  const extraTool = extraTools.find(item => item.tool === view.tool);
+  const selectedCode = scene.elements.find(element => element.id === props.selectedElementId && element.type === 'code block');
 
   return <div className="canvas-studio">
     <div className="studio-heading">
     <span className="studio-heading-title">Canvas</span>
           <div className="studio-heading-actions">
         {view.selectedCount > 0 && <span className="selection-count">{view.selectedCount} selected</span>}
+        {selectedCode && <button className="studio-action" aria-label="Edit code block" onClick={() => openCodeEditor(selectedCode.id)}><CanvasIcon name="code" /><span>Edit code</span></button>}
+        <button className="studio-action" aria-label="Layers" aria-expanded={popover === 'layers'} aria-controls="canvas-layers" data-popover-trigger
+          disabled={!ready} onClick={event => togglePopover('layers', event.currentTarget)}><CanvasIcon name="layers" /><span>Layers</span></button>
         <button className="studio-action" aria-label="Style" aria-expanded={popover === 'style'} aria-controls="canvas-style" data-popover-trigger
           disabled={!ready} onClick={event => togglePopover('style', event.currentTarget)}><CanvasIcon name="style" /><span>Style</span></button>
         <button className="studio-action" aria-label="Canvas settings" aria-expanded={popover === 'settings'} aria-controls="canvas-settings" data-popover-trigger
@@ -103,7 +144,10 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
       </div>
     </div>
     <div className="studio-surface">
-      <CanvasAdapter ref={bindHandle} {...props} onReady={handleReady} onViewChange={handleView} />
+      <CanvasAdapter ref={bindHandle} initialDocument={props.initialDocument} onChange={props.onChange}
+        onSelectionChange={props.onSelectionChange} onReady={handleReady} onViewChange={handleView} onSceneChange={handleScene} />
+      <CanvasResearchMarkers scene={scene} research={props.research} selectedId={props.selectedElementId}
+        interactive={view.tool === 'selection'} onSelect={id => { engine.current?.selectElement(id); props.onResearchOpen(); }} />
       <div className="studio-toolrail" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" onKeyDown={event => {
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
         const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
@@ -123,7 +167,10 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
           {toolButton('arrow', 'Connect', 'A')}
           {toolButton('text', 'Text', 'T')}
           <button className="studio-tool note-tool" aria-label="Sticky note" title="Add a sticky note" disabled={!ready} onClick={() => { engine.current?.addTextCard(); setPopover(null); }}><CanvasIcon name="note" /><span>Note</span></button>
-          {toolButton('image', 'Image', '9')}
+          <button className="studio-tool" aria-label="More tools" title="More tools" aria-pressed={!!extraTool} aria-expanded={popover === 'tools'}
+            aria-controls="canvas-tools" disabled={!ready} data-popover-trigger onClick={event => togglePopover('tools', event.currentTarget)}>
+            <CanvasIcon name={extraTool?.tool ?? 'more'} /><span>More</span><span className="tool-caret" aria-hidden="true">›</span>
+          </button>
         </div>
       </div>
       {!view.hasElements && view.tool === 'selection' && <div className="studio-empty">
@@ -132,7 +179,7 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
         <p>Use the toolbar to draw, add text, or create a note.</p>
         <button className="empty-note-button" disabled={!ready} onClick={() => engine.current?.addTextCard()}><CanvasIcon name="note" /> Add note</button>
       </div>}
-      <div className="studio-bottom-hint"><span className="hint-dot" />{toolHint}<span className="pan-tip"><kbd>space</kbd> + drag to pan</span></div>
+      {toolHint && <div className="studio-bottom-hint"><span className="hint-dot" />{toolHint}</div>}
       <div className="studio-zoom" role="group" aria-label="Canvas navigation">
         <button aria-label="Zoom out" disabled={!ready || view.zoom <= 0.1} onClick={() => engine.current?.setZoom(view.zoom / 1.2)}>−</button>
         <button className="zoom-value" aria-label="Reset zoom to 100 percent" disabled={!ready} onClick={() => engine.current?.setZoom(1)}>{Math.round(view.zoom * 100)}%</button>
@@ -143,17 +190,55 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
         <PopoverHeading title="Shapes" icon="rectangle" onClose={() => setPopover(null)} />
         <div className="shape-options">{shapes.map(item => <button key={item.tool} aria-pressed={view.tool === item.tool} onClick={() => chooseTool(item.tool)}><CanvasIcon name={item.tool} /><span>{item.label}</span><kbd>{item.key}</kbd></button>)}</div>
       </div>}
+      {popover === 'tools' && <div className="studio-popover more-tools-popover" id="canvas-tools" role="dialog" aria-label="More drawing tools" data-canvas-popover>
+        <PopoverHeading title="More tools" icon="more" onClose={() => setPopover(null)} />
+        <div className="shape-options">
+          {extraTools.map(item => <button key={item.tool} aria-pressed={view.tool === item.tool} onClick={() => chooseTool(item.tool)}>
+            <CanvasIcon name={item.tool} /><span>{item.label}</span><kbd>{item.key}</kbd></button>)}
+          <button onClick={() => openCodeEditor()}><CanvasIcon name="code" /><span>Code block</span></button>
+        </div>
+      </div>}
+      {popover === 'layers' && <div className="studio-popover layers-popover" id="canvas-layers" role="dialog" aria-label="Layers" data-canvas-popover>
+        <PopoverHeading title="Layers" icon="layers" onClose={() => setPopover(null)} />
+        <div className="layer-actions" role="group" aria-label="Stacking order">
+          {([{ move: 'front', label: 'Bring to front' }, { move: 'forward', label: 'Bring forward' },
+            { move: 'backward', label: 'Send backward' }, { move: 'back', label: 'Send to back' }] as const).map(action =>
+            <button key={action.move} disabled={!view.selectedCount} onClick={() => engine.current?.moveLayer(action.move)}>{action.label}</button>)}
+        </div>
+        {scene.elements.length ? <ol className="layer-list" aria-label="Layers, front to back">{[...scene.elements].reverse().map(element => <li key={element.id}>
+          <button aria-pressed={props.selectedElementId === element.id} title={element.label}
+            onClick={() => engine.current?.selectElement(element.id, { scrollTo: true })}>{element.label}</button>
+        </li>)}</ol> : <p className="popover-description">No layers yet.</p>}
+      </div>}
       {popover === 'style' && <div className="studio-popover style-popover" id="canvas-style" role="dialog" aria-label="Drawing style" data-canvas-popover>
         <PopoverHeading title="Style" icon="style" onClose={() => setPopover(null)} />
-        <p className="popover-description">{view.selectedCount ? `Applies to ${view.selectedCount} selected ${view.selectedCount === 1 ? 'element' : 'elements'}` : ''}</p>
-        <fieldset className="studio-fieldset"><legend>Ink</legend><div className="swatch-row">{inks.map(([name, color]) => <button key={color} className="studio-swatch" style={{ background: color }} aria-label={`${name} ink`} title={`${name} ink`} aria-pressed={view.style.strokeColor === color} onClick={() => engine.current?.setStyle({ strokeColor: color })} />)}
+        {view.selectedCount > 0 && <p className="popover-description">{view.selectedCount} selected</p>}
+        {view.tool !== 'fill' && <><fieldset className="studio-fieldset"><legend>Ink</legend><div className="swatch-row">{inks.map(([name, color]) => <button key={color} className="studio-swatch" style={{ background: color }} aria-label={`${name} ink`} title={`${name} ink`} aria-pressed={view.style.strokeColor === color} onClick={() => engine.current?.setStyle({ strokeColor: color })} />)}
           <label className="custom-color" title="Custom ink color"><span>＋</span><input type="color" aria-label="Custom ink color" value={/^#[\da-f]{6}$/i.test(view.style.strokeColor) ? view.style.strokeColor : '#304d43'} onChange={event => engine.current?.setStyle({ strokeColor: event.target.value })} /></label>
         </div></fieldset>
-        <fieldset className="studio-fieldset"><legend>Fill</legend><div className="swatch-row">{fills.map(([name, color]) => <button key={color} className={`studio-swatch ${color === 'transparent' ? 'no-fill' : ''}`} style={{ backgroundColor: color }} aria-label={`${name} fill`} title={`${name} fill`} aria-pressed={view.style.backgroundColor === color} onClick={() => engine.current?.setStyle({ backgroundColor: color })} />)}</div></fieldset>
+        {view.strokeTarget === 'freehand' && view.tool !== 'highlighter' && <fieldset className="studio-fieldset"><legend>Pen type</legend><div className="segment-control">
+          {penPresets.map(({ name, ...style }) => <button key={name} aria-pressed={view.style.strokeWidth === style.strokeWidth && view.style.opacity === style.opacity}
+            onClick={() => engine.current?.setStyle(style)}>{name}</button>)}
+        </div></fieldset>}
+        </>}
+        {(view.strokeTarget === 'outline' || view.tool === 'fill') && <><fieldset className="studio-fieldset"><legend>Fill colour</legend><div className="swatch-row">{fills.map(([name, color]) => <button key={color} className={`studio-swatch ${color === 'transparent' ? 'no-fill' : ''}`} style={{ backgroundColor: color }} aria-label={`${name} fill`} title={`${name} fill`} aria-pressed={view.style.backgroundColor === color} onClick={() => engine.current?.setStyle({ backgroundColor: color })} />)}
+          <label className="custom-color" title="Custom fill colour"><span>＋</span><input type="color" aria-label="Custom fill colour" value={/^#[\da-f]{6}$/i.test(view.style.backgroundColor) ? view.style.backgroundColor : '#dce8d5'} onChange={event => engine.current?.setStyle({ backgroundColor: event.target.value })} /></label>
+        </div></fieldset>
+        <fieldset className="studio-fieldset"><legend>Fill pattern</legend><div className="segment-control">
+          {([['Solid', 'solid'], ['Hatch', 'hachure'], ['Crosshatch', 'cross-hatch']] as const).map(([label, fillStyle]) => <button key={fillStyle}
+            aria-pressed={view.style.fillStyle === fillStyle} onClick={() => engine.current?.setStyle({ fillStyle })}>{label}</button>)}
+        </div></fieldset></>}
+        {view.tool !== 'fill' && <>
         <fieldset className="studio-fieldset"><legend>Stroke weight</legend><div className="segment-control">{widthOptions.map((width, index) => <button key={width} aria-label={`Stroke weight ${width}`} aria-pressed={view.style.strokeWidth === width} onClick={() => engine.current?.setStyle({ strokeWidth: width })}><span className="stroke-sample" style={{ height: index + 1 + (index === 2 ? 1 : 0) }} /></button>)}</div></fieldset>
-        <fieldset className="studio-fieldset"><legend>Feel</legend><div className="segment-control">{[['Clean', 0], ['Sketch', 1], ['Loose', 2]].map(([label, roughness]) => <button key={label} aria-pressed={view.style.roughness === roughness} onClick={() => engine.current?.setStyle({ roughness: Number(roughness) })}>{label}</button>)}</div></fieldset>
+        {view.strokeTarget === 'outline' && <><fieldset className="studio-fieldset"><legend>Stroke type</legend><div className="segment-control">
+          {(['solid', 'dashed', 'dotted'] as const).map(strokeStyle => <button key={strokeStyle} className="stroke-type-button"
+            aria-pressed={view.style.strokeStyle === strokeStyle} onClick={() => engine.current?.setStyle({ strokeStyle })}>
+            <span aria-hidden="true" style={{ borderTopStyle: strokeStyle }} />{strokeStyle}</button>)}
+        </div></fieldset>
+        <fieldset className="studio-fieldset"><legend>Outline finish</legend><div className="segment-control">{[['Clean', 0], ['Sketch', 1], ['Loose', 2]].map(([label, roughness]) => <button key={label} aria-pressed={view.style.roughness === roughness} onClick={() => engine.current?.setStyle({ roughness: Number(roughness) })}>{label}</button>)}</div></fieldset></>}
         <label className="opacity-label" htmlFor="drawing-opacity">Opacity <span>{view.style.opacity}%</span></label>
         <input id="drawing-opacity" className="studio-range" type="range" min="10" max="100" step="5" value={view.style.opacity} onChange={event => engine.current?.setStyle({ opacity: Number(event.target.value) })} />
+        </>}
       </div>}
       {popover === 'settings' && <div className="studio-popover settings-popover" id="canvas-settings" role="dialog" aria-label="Canvas settings" data-canvas-popover>
         <PopoverHeading title="Your workspace" icon="settings" onClose={() => setPopover(null)} />
@@ -171,6 +256,8 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
           : <button className="clear-action clear-trigger" disabled={!view.hasElements} onClick={() => setConfirmClear(true)}>Clear canvas…</button>}
       </div>}
     </div>
+    {codeEditor && <CodeBlockDialog initial={codeEditor.initial} editing={!!codeEditor.id}
+      onSave={block => engine.current?.saveCodeBlock(block, codeEditor.id) ?? false} onClose={() => setCodeEditor(null)} />}
   </div>;
 });
 

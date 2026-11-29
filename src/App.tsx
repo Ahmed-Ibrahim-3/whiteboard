@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CanvasStudio } from './canvas/CanvasStudio';
-import type { CanvasDocument, CanvasHandle, CanvasSelection } from './canvas/types';
-import { createBoard, emptyMetadata, loadBoard, researchKinds, saveBoard } from './boards/storage';
+import type { CanvasDocument, CanvasElementInfo, CanvasHandle, CanvasSelection } from './canvas/types';
+import { createBoard, emptyMetadata, loadBoard, saveBoard } from './boards/storage';
 import type { Board, ResearchMetadata } from './boards/storage';
+import { ResearchPanel } from './research/ResearchPanel';
+import { getResearchEntries } from './research/model';
 
 function readInitialBoard(): { board: Board; error: string | null } {
   try { return { board: loadBoard(window.localStorage) ?? createBoard(), error: null }; }
@@ -17,6 +19,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches);
   const [selection, setSelection] = useState<CanvasSelection | null>(null);
+  const [elements, setElements] = useState<readonly CanvasElementInfo[]>([]);
   const canvas = useRef<CanvasHandle>(null);
   const lastDocument = useRef<CanvasDocument | null>(null);
   const hasInitialChange = useRef(false);
@@ -25,7 +28,6 @@ export function App() {
     if (lastDocument.current === document) return;
     lastDocument.current = document;
     setBoard(current => ({ ...current, canvas: document }));
-    // Excalidraw normalises a restored scene on mount; that is not a user edit.
     if (hasInitialChange.current) setDirty(true);
     hasInitialChange.current = true;
   }, []);
@@ -34,6 +36,7 @@ export function App() {
     setSelection(current => current?.id === next?.id ? current : next);
   }, []);
   const handleReady = useCallback(() => setReady(true), []);
+  const openResearch = useCallback(() => setPanelOpen(true), []);
 
   const save = useCallback(() => {
     try {
@@ -61,7 +64,7 @@ export function App() {
     };
   }, [dirty, ready, save]);
 
-  const metadata = selection ? board.research[selection.id] ?? emptyMetadata : emptyMetadata;
+  const researchCount = getResearchEntries(elements, board.research).length;
   function updateMetadata(patch: Partial<ResearchMetadata>) {
     if (!selection) return;
     setBoard(current => ({ ...current, research: { ...current.research,
@@ -83,7 +86,7 @@ export function App() {
         </span>
       </div>
       <div className="header-actions">
-        <button className="secondary research-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(value => !value)}>Research</button>
+        <button className="secondary research-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(value => !value)}>Research{researchCount > 0 && <span className="research-count">{researchCount}</span>}</button>
         <button className="primary" disabled={!ready} onClick={save}>Save board</button>
       </div>
     </header>
@@ -92,24 +95,13 @@ export function App() {
       <section className="canvas-area" aria-label="Research canvas">
         <div className="canvas-editor">
           <CanvasStudio ref={canvas} initialDocument={initial.board.canvas} onChange={handleChange}
-            onSelectionChange={handleSelection} onReady={handleReady} />
+            onSelectionChange={handleSelection} onReady={handleReady} research={board.research}
+            selectedElementId={selection?.id} onElementsChange={setElements} onResearchOpen={openResearch} />
         </div>
       </section>
-      {panelOpen && <aside className="research-panel" aria-label="Element research">
-        <div className="panel-heading"><h1>Research</h1><button className="close-button" aria-label="Close research panel" onClick={() => setPanelOpen(false)}>×</button></div>
-        {selection ? <div className="metadata-form">
-          <div className="selection-info"><span className="element-badge">{selection.type}</span></div>
-          <label htmlFor="research-kind">Research type</label>
-          <select id="research-kind" value={metadata.kind} onChange={event => updateMetadata({ kind: event.target.value as ResearchMetadata['kind'] })}>
-            <option value="">No type</option>{researchKinds.map(kind => <option key={kind} value={kind}>{kind[0].toUpperCase() + kind.slice(1)}</option>)}
-          </select>
-          <label htmlFor="research-source">Source</label>
-          <input id="research-source" placeholder="A URL, interview, or reference" value={metadata.source} onChange={event => updateMetadata({ source: event.target.value })} />
-          <label htmlFor="research-notes">Notes</label>
-          <textarea id="research-notes" rows={7} placeholder="Add notes about this element" value={metadata.notes} onChange={event => updateMetadata({ notes: event.target.value })} />
-          <details className="element-details"><summary>Element details</summary><code>{selection.id}</code></details>
-        </div> : <div className="panel-empty"><h2>Select an element</h2><p>Select one shape, card, or stroke to add a source, observation, claim, or question.</p><div className="research-legend">{researchKinds.map(kind => <span key={kind} className={`kind kind-${kind}`}>{kind}</span>)}</div></div>}
-      </aside>}
+      {panelOpen && <ResearchPanel selection={selection} elements={elements} research={board.research} onChange={updateMetadata}
+        onSelect={id => canvas.current?.selectElement(id, { scrollTo: true })} onEditText={id => canvas.current?.editElementText(id)}
+        onClose={() => setPanelOpen(false)} />}
     </main>
   </div>;
 }

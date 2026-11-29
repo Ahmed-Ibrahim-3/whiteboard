@@ -1,12 +1,16 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, MainMenu,
-  newElementWith, serializeAsJSON, WelcomeScreen,
+  getCommonBounds, newElementWith, sceneCoordsToViewportCoords, serializeAsJSON, WelcomeScreen,
 } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types';
+import type { BinaryFileData } from '@excalidraw/excalidraw/types';
 import { defaultCanvasView } from './types';
 import { cancelPendingArrow } from './cancelPendingArrow';
-import type { CanvasDocument, CanvasHandle, CanvasSelection, CanvasStyle, CanvasTool, CanvasView } from './types';
+import { elementLabel } from './elementLabel';
+import { codeLanguages, MAX_CODE_LENGTH, MAX_CODE_LINES, readCodeBlock, renderCodeBlock } from './codeBlock';
+import { fillTarget } from './fillHit';
+import type { CanvasDocument, CanvasHandle, CanvasScene, CanvasSelection, CanvasStyle, CanvasTool, CanvasView } from './types';
 import '@excalidraw/excalidraw/index.css';
 import './editor-chrome.css';
 
@@ -15,32 +19,40 @@ interface Props {
   onChange(document: CanvasDocument): void;
   onSelectionChange(selection: CanvasSelection | null): void;
   onViewChange(view: CanvasView): void;
+  onSceneChange(scene: CanvasScene): void;
   onReady(): void;
 }
 
 function editorStyle(style: CanvasStyle) {
   return { currentItemStrokeColor: style.strokeColor, currentItemBackgroundColor: style.backgroundColor,
-    currentItemStrokeWidth: style.strokeWidth, currentItemOpacity: style.opacity, currentItemRoughness: style.roughness };
+    currentItemStrokeWidth: style.strokeWidth, currentItemOpacity: style.opacity, currentItemRoughness: style.roughness,
+    currentItemStrokeStyle: style.strokeStyle, currentItemFillStyle: style.fillStyle };
 }
+
+const outlined = ['rectangle', 'ellipse', 'diamond', 'line', 'arrow'];
+const supportedTools = ['selection', 'hand', 'eraser', ...outlined, 'text', 'image', 'frame', 'laser'];
+const canHoldText = ['rectangle', 'ellipse', 'diamond', 'arrow', 'text'];
 
 const keyboardTools: Record<string, CanvasTool> = {
   v: 'selection', h: 'hand', p: 'pen', j: 'highlighter', e: 'eraser',
-  r: 'rectangle', o: 'ellipse', d: 'diamond', l: 'line', a: 'arrow', t: 'text',
+  r: 'rectangle', o: 'ellipse', d: 'diamond', l: 'line', a: 'arrow', t: 'text', f: 'frame', k: 'laser', b: 'fill',
 };
 
-/** Excalidraw is the engine; the surrounding controls belong to the app. */
 export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdapter(
-  { initialDocument, onChange, onSelectionChange, onViewChange, onReady }, ref,
+  { initialDocument, onChange, onSelectionChange, onViewChange, onSceneChange, onReady }, ref,
 ) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const host = useRef<HTMLDivElement>(null);
   const markerMode = useRef(false);
   const changingTool = useRef(false);
   const regularStyle = useRef({ ...defaultCanvasView.style });
+  const penStyle = useRef({ ...defaultCanvasView.style });
+  const bucketStyle = useRef({ ...defaultCanvasView.style, backgroundColor: '#dce8d5' });
   const markerStyle = useRef({ ...defaultCanvasView.style, strokeColor: '#e0b64d', strokeWidth: 16, opacity: 30 });
   const initialData = useMemo<ExcalidrawInitialDataState>(() => {
     const saved: ExcalidrawInitialDataState = initialDocument ? JSON.parse(initialDocument) : {};
     return { ...saved, appState: {
-      ...editorStyle(defaultCanvasView.style), currentItemFontFamily: 2, currentItemFillStyle: 'solid',
+      ...editorStyle(defaultCanvasView.style), currentItemFontFamily: 2,
       viewBackgroundColor: defaultCanvasView.background, ...saved.appState,
     } };
   }, [initialDocument]);
@@ -49,11 +61,13 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
     if (!api) return;
     changingTool.current = true;
     markerMode.current = tool === 'highlighter';
+    const style = tool === 'fill' ? bucketStyle : tool === 'pen' ? penStyle : markerMode.current ? markerStyle : regularStyle;
     api.updateScene({ appState: {
-      ...editorStyle(markerMode.current ? markerStyle.current : regularStyle.current),
+      ...editorStyle(style.current),
       selectedElementIds: {},
     }, captureUpdate: CaptureUpdateAction.NEVER });
-    api.setActiveTool({ type: tool === 'pen' || tool === 'highlighter' ? 'freedraw' : tool });
+    if (tool === 'fill') api.setActiveTool({ type: 'custom', customType: 'fill', locked: true });
+    else api.setActiveTool({ type: tool === 'pen' || tool === 'highlighter' ? 'freedraw' : tool, locked: false });
     changingTool.current = false;
   }, [api]);
 
@@ -61,7 +75,7 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
     const onKeyDown = (event: KeyboardEvent) => {
       if (!api || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat ||
         api.getAppState().editingTextElement || api.getAppState().openDialog ||
-        (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]'))) return;
+        (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, dialog, [contenteditable="true"]'))) return;
       if (event.key === 'Backspace' || event.key === 'Delete') {
         if (cancelPendingArrow(api)) {
           event.preventDefault();
@@ -81,6 +95,77 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
 
   useImperativeHandle(ref, () => ({
     setTool,
+    readCodeBlock(id) {
+      const element = api?.getSceneElements().find(item => item.id === id);
+      return element?.type === 'image' ? readCodeBlock(element.customData?.codeBlock) : null;
+    },
+    saveCodeBlock(block, id) {
+      if (!api || !block.code.trim() || block.code.length > MAX_CODE_LENGTH || block.code.split(/\r\n|\r|\n/).length > MAX_CODE_LINES) return false;
+      const elements = api.getSceneElementsIncludingDeleted();
+      const existing = id ? elements.find(element => element.id === id) : undefined;
+      if (id && (existing?.type !== 'image' || existing.isDeleted || existing.locked || !readCodeBlock(existing.customData?.codeBlock))) return false;
+
+      let rendered: ReturnType<typeof renderCodeBlock>;
+      try { rendered = renderCodeBlock(block); }
+      catch { return false; }
+      const state = api.getAppState();
+      const { width, height } = rendered;
+      const fileId = crypto.randomUUID() as BinaryFileData['id'];
+      const customData = { ...existing?.customData, codeBlock: block };
+      const element = existing?.type === 'image'
+        ? newElementWith(existing, { fileId, height: existing.width * height / width, customData })
+        : convertToExcalidrawElements([{
+          type: 'image', x: (state.width / 2) / state.zoom.value - state.scrollX - width / 2,
+          y: (state.height / 2) / state.zoom.value - state.scrollY - Math.min(height / 2, state.height / (3 * state.zoom.value)),
+          width, height, fileId, status: 'saved', customData,
+        }])[0];
+
+      // Each revision has its own file so native Undo can restore the prior image.
+      api.addFiles([{ id: fileId, mimeType: 'image/png', dataURL: rendered.dataURL as BinaryFileData['dataURL'], created: Date.now() }]);
+      setTool('selection');
+      api.updateScene({ elements: existing ? elements.map(item => item.id === id ? element : item) : [...elements, element],
+        appState: { selectedElementIds: { [element.id]: true }, selectedGroupIds: {}, editingGroupId: null },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      return true;
+    },
+    moveLayer(direction) {
+      if (!api || api.getAppState().editingTextElement) return;
+      const forward = direction === 'forward' || direction === 'front';
+      const extreme = direction === 'front' || direction === 'back';
+      const mac = /Mac|iPod|iPad|iPhone/.test(navigator.platform);
+      // Use the editor's native stacking actions so groups, frames, attached
+      // labels, and fractional ordering follow its normal rules.
+      host.current?.querySelector('.excalidraw')?.dispatchEvent(new KeyboardEvent('keydown', {
+        key: forward ? ']' : '[', code: forward ? 'BracketRight' : 'BracketLeft',
+        metaKey: mac, ctrlKey: !mac, altKey: extreme && mac, shiftKey: extreme,
+        bubbles: true, cancelable: true,
+      }));
+    },
+    editElementText(id) {
+      if (!api || api.getAppState().editingTextElement || api.getAppState().openDialog) return;
+      const element = api.getSceneElements().find(item => item.id === id);
+      if (!element || element.locked || !canHoldText.includes(element.type)) return;
+      setTool('selection');
+      api.scrollToContent(element, { animate: false });
+      const unsubscribe = api.onChange((_elements, state) => {
+        unsubscribe();
+        if (!state.selectedElementIds[id] || state.editingTextElement) return;
+        const editor = host.current?.querySelector<HTMLElement>('.excalidraw');
+        editor?.focus({ preventScroll: true });
+        editor?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+      });
+      api.updateScene({ appState: { selectedElementIds: { [id]: true }, selectedGroupIds: {}, editingGroupId: null },
+        captureUpdate: CaptureUpdateAction.NEVER });
+    },
+    selectElement(id, options) {
+      if (!api || api.getAppState().editingTextElement) return;
+      const element = api.getSceneElements().find(item => item.id === id);
+      if (!element) return;
+      setTool('selection');
+      api.updateScene({ appState: { selectedElementIds: { [id]: true }, selectedGroupIds: {}, editingGroupId: null },
+        captureUpdate: CaptureUpdateAction.NEVER });
+      if (options?.scrollTo) api.scrollToContent(element, { animate: false });
+    },
     addTextCard() {
       if (!api) return;
       setTool('selection');
@@ -103,16 +188,17 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
     setStyle(patch) {
       if (!api) return;
       const state = api.getAppState();
-      const style = markerMode.current ? markerStyle : regularStyle;
-      style.current = { ...style.current, ...patch };
+      const bucket = state.activeTool.type === 'custom' && state.activeTool.customType === 'fill';
       const selected = new Set(Object.keys(state.selectedElementIds).filter(id => state.selectedElementIds[id]));
-      const hasSelected = api.getSceneElements().some(element => selected.has(element.id) && !element.locked);
+      const firstSelected = api.getSceneElements().find(element => selected.has(element.id) && !element.locked);
+      const freehand = state.activeTool.type === 'freedraw' || firstSelected?.type === 'freedraw';
+      const style = bucket ? bucketStyle : markerMode.current ? markerStyle : freehand ? penStyle : regularStyle;
+      style.current = { ...style.current, ...patch };
+      const restyleSelection = !!firstSelected && !bucket;
       api.updateScene({
         appState: editorStyle(style.current),
-        ...(hasSelected ? { elements: api.getSceneElementsIncludingDeleted().map(element => {
+        ...(restyleSelection ? { elements: api.getSceneElementsIncludingDeleted().map(element => {
           if (element.isDeleted || element.locked) return element;
-          // A card's label follows its container's ink/opacity without inheriting
-          // the container's fill or stroke weight.
           if (element.type === 'text' && element.containerId && selected.has(element.containerId) && !selected.has(element.id)) {
             const labelPatch = {
               ...(patch.strokeColor === undefined ? {} : { strokeColor: patch.strokeColor }),
@@ -123,14 +209,13 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
           if (!selected.has(element.id)) return element;
           return newElementWith(element, patch);
         }) } : {}),
-        captureUpdate: hasSelected ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
+        captureUpdate: restyleSelection ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
       });
     },
     setZoom(value) {
       if (!api) return;
       const state = api.getAppState();
       const next = Math.min(3, Math.max(0.1, value)) as AppState['zoom']['value'];
-      // Keep the centre of the viewport stationary while changing scale.
       api.updateScene({ appState: {
         zoom: { value: next },
         scrollX: state.scrollX + state.width / (2 * next) - state.width / (2 * state.zoom.value),
@@ -165,10 +250,20 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
     },
   }), [api, setTool]);
 
-  return <div className="research-engine"><Excalidraw
+  return <div className="research-engine" ref={host}><Excalidraw
     initialData={initialData}
     excalidrawAPI={(editor) => { setApi(editor); onReady(); }}
     theme="light"
+    onPointerDown={(tool, pointer) => {
+      if (!api || tool.type !== 'custom' || tool.customType !== 'fill') return;
+      const elements = api.getSceneElementsIncludingDeleted();
+      const target = fillTarget(elements, pointer.origin);
+      if (!target) return;
+      const { backgroundColor, fillStyle } = bucketStyle.current;
+      if (target.backgroundColor === backgroundColor && target.fillStyle === fillStyle) return;
+      api.updateScene({ elements: elements.map(element => element.id === target.id ? newElementWith(element, { backgroundColor, fillStyle }) : element),
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    }}
     onChange={(elements, appState, files) => {
       if (markerMode.current && !changingTool.current && appState.activeTool.type !== 'freedraw') {
         markerMode.current = false;
@@ -178,8 +273,6 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
         viewBackgroundColor: appState.viewBackgroundColor, gridSize: appState.gridSize,
         gridStep: appState.gridStep, gridModeEnabled: appState.gridModeEnabled,
       }, files, 'local'));
-      // Excalidraw's export serializer omits this browser preference, even in
-      // local mode. Our board document explicitly owns its persistence.
       document.appState.objectsSnapModeEnabled = appState.objectsSnapModeEnabled;
       onChange(JSON.stringify(document));
       const selected = elements.filter(element => !element.isDeleted && appState.selectedElementIds[element.id]);
@@ -188,16 +281,42 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
       const first = selected.find(element => !element.locked);
       const nativeTool = appState.activeTool.type;
       const tool: CanvasTool = nativeTool === 'freedraw' ? (markerMode.current ? 'highlighter' : 'pen')
-        : ['selection', 'hand', 'eraser', 'rectangle', 'ellipse', 'diamond', 'line', 'arrow', 'text', 'image'].includes(nativeTool)
-          ? nativeTool as CanvasTool : 'selection';
+        : nativeTool === 'custom' && appState.activeTool.customType === 'fill' ? 'fill'
+          : supportedTools.includes(nativeTool) ? nativeTool as CanvasTool : 'selection';
+      const strokeType = first?.type ?? (tool === 'pen' || tool === 'highlighter' ? 'freedraw' : tool);
+      const strokeTarget = strokeType === 'freedraw' ? 'freehand' : outlined.includes(strokeType) || (!first && tool === 'selection') ? 'outline' : 'none';
       onViewChange({
         tool, zoom: appState.zoom.value, selectedCount: targets.length,
         hasElements: elements.some(element => !element.isDeleted),
         grid: appState.gridModeEnabled, snap: appState.objectsSnapModeEnabled, background: appState.viewBackgroundColor,
-        style: first ? { strokeColor: first.strokeColor, backgroundColor: first.backgroundColor,
-          strokeWidth: first.strokeWidth, opacity: first.opacity, roughness: first.roughness }
+        strokeTarget,
+        style: first && tool !== 'fill' ? { strokeColor: first.strokeColor, backgroundColor: first.backgroundColor,
+          strokeWidth: first.strokeWidth, opacity: first.opacity, roughness: first.roughness,
+          strokeStyle: first.strokeStyle, fillStyle: first.fillStyle === 'zigzag' ? 'solid' : first.fillStyle }
           : { strokeColor: appState.currentItemStrokeColor, backgroundColor: appState.currentItemBackgroundColor,
-            strokeWidth: appState.currentItemStrokeWidth, opacity: appState.currentItemOpacity, roughness: appState.currentItemRoughness },
+            strokeWidth: appState.currentItemStrokeWidth, opacity: appState.currentItemOpacity, roughness: appState.currentItemRoughness,
+            strokeStyle: appState.currentItemStrokeStyle,
+            fillStyle: appState.currentItemFillStyle === 'zigzag' ? 'solid' : appState.currentItemFillStyle },
+      });
+      const elementMap = new Map(elements.map(element => [element.id, element]));
+      onSceneChange({
+        width: appState.width, height: appState.height,
+        isEditing: !!appState.editingTextElement || !!appState.multiElement || !!appState.newElement || !!appState.openDialog,
+        elements: elements.filter(element => !element.isDeleted && !(element.type === 'text' && element.containerId)).map(element => {
+          const [left, top, right, bottom] = getCommonBounds([element], elementMap);
+          const anchor = sceneCoordsToViewportCoords({ sceneX: left, sceneY: top }, appState);
+          const labelId = element.boundElements?.find(bound => bound.type === 'text')?.id;
+          const label = labelId ? elementMap.get(labelId) : element;
+          const codeBlock = element.type === 'image' ? readCodeBlock(element.customData?.codeBlock) : null;
+          const text = label?.type === 'text' && !label.isDeleted ? label.originalText || label.text
+            : element.type === 'frame' ? element.name ?? '' : '';
+          return { id: element.id, type: codeBlock ? 'code block' : element.type,
+            label: codeBlock ? `${codeLanguages[codeBlock.language]} code block` : elementLabel(element.type, text),
+            canEditText: !element.locked && canHoldText.includes(element.type),
+            x: anchor.x - appState.offsetLeft, y: anchor.y - appState.offsetTop,
+            width: (right - left) * appState.zoom.value, height: (bottom - top) * appState.zoom.value,
+          };
+        }),
       });
     }}
     UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: false } }}

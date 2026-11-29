@@ -3,8 +3,6 @@ import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/t
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import { cancelPendingArrow } from './cancelPendingArrow';
 
-// Keep the unit test independent of the browser renderer. Element mutation is
-// the SDK's responsibility; these tests cover cancellation and binding cleanup.
 vi.mock('@excalidraw/excalidraw', () => ({
   CaptureUpdateAction: { IMMEDIATELY: 'IMMEDIATELY' },
   newElementWith: (element: object, updates: object) => ({ ...element, ...updates }),
@@ -36,8 +34,7 @@ describe('unfinished arrow cancellation', () => {
       }),
       captureUpdate: 'IMMEDIATELY',
     }));
-    // Changing tools before the reset commits makes Excalidraw rebind its old
-    // multiElement. The callback must wait until both references are cleared.
+    
     expect(api.setActiveTool).not.toHaveBeenCalled();
     const onChange = api.onChange.mock.calls[0][0];
     onChange([], api.getAppState(), {});

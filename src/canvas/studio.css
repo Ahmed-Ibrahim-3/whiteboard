@@ -93,3 +93,29 @@
 @container (max-width: 650px) { .studio-bottom-hint { display: none; } .studio-heading { padding: 0 16px; } .selection-count { display: none; } .studio-empty { left: 55%; width: calc(100% - 130px); } .studio-toolrail { left: 14px; } }
 @container (max-width: 480px) { .studio-action span { display: none; } .studio-heading { height: 52px; min-height: 52px; gap: 5px; } .studio-heading-actions { gap: 2px; } .studio-zoom { right: 14px; } .style-popover { right: 14px; } .shape-popover { left: 86px; width: min(232px, calc(100% - 100px)); } .settings-popover { right: 14px; width: min(280px, calc(100% - 28px)); } .studio-empty { top: 43%; } .studio-empty p { font-size: 11px; } .empty-note-button { padding: 9px; gap: 6px; font-size: 10px; } }
 @media (prefers-reduced-motion: reduce) { .setting-switch input, .setting-switch input::after { transition: none; } }
+
+.more-tools-popover { left: 94px; bottom: 72px; width: min(232px, calc(100% - 108px)); }
+.layers-popover { right: 20px; top: 14px; width: min(280px, calc(100% - 40px)); }
+.layer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 13px 0; }
+.layer-actions button { padding: 7px 5px; border: 1px solid #dce2d3; border-radius: 6px; color: #365545; background: #f7f9f4; font-size: .75rem; }
+.layer-actions button:not(:disabled):hover { background: #edf2e7; }
+.layer-list { list-style: none; padding: 4px; margin: 0 -4px; display: grid; gap: 4px; }
+.layer-list button { width: 100%; text-align: left; padding: 8px; border: 1px solid #e2e7db; border-radius: 6px; background: var(--studio-paper); color: var(--studio-ink); font-size: .8125rem; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.layer-list button:hover, .layer-list button[aria-pressed=true] { background: #eaf1e5; border-color: #b1c5ad; }
+.segment-control .stroke-type-button { flex-direction: column; gap: 3px; padding: 6px 4px; text-transform: capitalize; }
+.stroke-type-button span { width: 23px; border-top: 2px solid; }
+
+.code-dialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 28px); padding: 22px; margin: auto; border: 1px solid #dedfd4; border-radius: 12px; background: #fffefb; color: #233b37; box-shadow: 0 12px 38px #304d4333; }
+.code-dialog::backdrop { background: #182b2566; }
+.code-dialog h2 { font-size: 1.25rem; margin: 0 0 16px; }
+.code-dialog label { display: block; margin: 14px 0 6px; font-size: .875rem; font-weight: 600; }
+.code-dialog select, .code-dialog textarea { display: block; width: 100%; padding: 9px 10px; border: 1px solid #dce4de; border-radius: 6px; }
+.code-dialog select { background: white; color: #233b37; }
+.code-dialog textarea { resize: vertical; min-height: 120px; max-height: 48dvh; background: #202530; color: #ecf0f6; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.code-dialog [role=alert] { color: #883e2f; font-size: .875rem; }
+.code-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+@container (max-width: 480px) {
+  .more-tools-popover { left: 86px; width: min(232px, calc(100% - 100px)); }
+  .layers-popover { right: 14px; width: min(280px, calc(100% - 28px)); }
+}
