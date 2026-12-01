@@ -8,9 +8,12 @@ import type { ResearchMetadata } from '../boards/storage';
 import { CanvasResearchMarkers } from '../research/CanvasResearchMarkers';
 import { CodeBlockDialog } from './CodeBlockDialog';
 import type { CodeBlock } from './codeBlock';
+import type { RoomSession } from '../live/RoomSession';
+import { RemoteCursors } from '../live/RemoteCursors';
 import './studio.css';
 
 interface Props {
+  room?: RoomSession;
   initialDocument: CanvasDocument | null;
   onChange(document: CanvasDocument): void;
   onSelectionChange(selection: CanvasSelection | null): void;
@@ -63,7 +66,7 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
   const engine = useRef<CanvasHandle | null>(null);
   const [view, setView] = useState(defaultCanvasView);
   const [ready, setReady] = useState(false);
-  const [scene, setScene] = useState<CanvasScene>({ elements: [], width: 0, height: 0, isEditing: false });
+  const [scene, setScene] = useState<CanvasScene>({ viewport: { x: 0, y: 0, zoom: 1 }, elements: [], width: 0, height: 0, isEditing: false });
   const lastScene = useRef('');
   const lastElements = useRef('');
   const handleScene = useCallback((next: CanvasScene) => {
@@ -144,8 +147,9 @@ export const CanvasStudio = forwardRef<CanvasHandle, Props>(function CanvasStudi
       </div>
     </div>
     <div className="studio-surface">
-      <CanvasAdapter ref={bindHandle} initialDocument={props.initialDocument} onChange={props.onChange}
+      <CanvasAdapter room={props.room} ref={bindHandle} initialDocument={props.initialDocument} onChange={props.onChange}
         onSelectionChange={props.onSelectionChange} onReady={handleReady} onViewChange={handleView} onSceneChange={handleScene} />
+      {props.room && <RemoteCursors room={props.room} viewport={scene.viewport} />}
       <CanvasResearchMarkers scene={scene} research={props.research} selectedId={props.selectedElementId}
         interactive={view.tool === 'selection'} onSelect={id => { engine.current?.selectElement(id); props.onResearchOpen(); }} />
       <div className="studio-toolrail" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" onKeyDown={event => {

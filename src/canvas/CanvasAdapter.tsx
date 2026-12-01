@@ -1,3 +1,4 @@
+import { newId } from '../live/id';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, MainMenu,
@@ -12,9 +13,12 @@ import { codeLanguages, MAX_CODE_LENGTH, MAX_CODE_LINES, readCodeBlock, renderCo
 import { fillTarget } from './fillHit';
 import type { CanvasDocument, CanvasHandle, CanvasScene, CanvasSelection, CanvasStyle, CanvasTool, CanvasView } from './types';
 import '@excalidraw/excalidraw/index.css';
+import { useSharedCanvas } from './useSharedCanvas';
+import type { RoomSession } from '../live/RoomSession';
 import './editor-chrome.css';
 
 interface Props {
+  room?: RoomSession;
   initialDocument: CanvasDocument | null;
   onChange(document: CanvasDocument): void;
   onSelectionChange(selection: CanvasSelection | null): void;
@@ -39,9 +43,10 @@ const keyboardTools: Record<string, CanvasTool> = {
 };
 
 export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdapter(
-  { initialDocument, onChange, onSelectionChange, onViewChange, onSceneChange, onReady }, ref,
+  { initialDocument, room, onChange, onSelectionChange, onViewChange, onSceneChange, onReady }, ref,
 ) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const sharing = useSharedCanvas(api, room);
   const host = useRef<HTMLDivElement>(null);
   const markerMode = useRef(false);
   const changingTool = useRef(false);
@@ -110,7 +115,7 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
       catch { return false; }
       const state = api.getAppState();
       const { width, height } = rendered;
-      const fileId = crypto.randomUUID() as BinaryFileData['id'];
+      const fileId = newId() as BinaryFileData['id'];
       const customData = { ...existing?.customData, codeBlock: block };
       const element = existing?.type === 'image'
         ? newElementWith(existing, { fileId, height: existing.width * height / width, customData })
@@ -120,7 +125,6 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
           width, height, fileId, status: 'saved', customData,
         }])[0];
 
-      // Each revision has its own file so native Undo can restore the prior image.
       api.addFiles([{ id: fileId, mimeType: 'image/png', dataURL: rendered.dataURL as BinaryFileData['dataURL'], created: Date.now() }]);
       setTool('selection');
       api.updateScene({ elements: existing ? elements.map(item => item.id === id ? element : item) : [...elements, element],
@@ -133,8 +137,6 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
       const forward = direction === 'forward' || direction === 'front';
       const extreme = direction === 'front' || direction === 'back';
       const mac = /Mac|iPod|iPad|iPhone/.test(navigator.platform);
-      // Use the editor's native stacking actions so groups, frames, attached
-      // labels, and fractional ordering follow its normal rules.
       host.current?.querySelector('.excalidraw')?.dispatchEvent(new KeyboardEvent('keydown', {
         key: forward ? ']' : '[', code: forward ? 'BracketRight' : 'BracketLeft',
         metaKey: mac, ctrlKey: !mac, altKey: extreme && mac, shiftKey: extreme,
@@ -250,11 +252,13 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
     },
   }), [api, setTool]);
 
-  return <div className="research-engine" ref={host}><Excalidraw
+  return <div className="research-engine" ref={host} onPointerLeave={() => room?.pointer(null)}><Excalidraw
     initialData={initialData}
     excalidrawAPI={(editor) => { setApi(editor); onReady(); }}
     theme="light"
+    onPointerUpdate={room ? ({ pointer }) => room.pointer(pointer) : undefined}
     onPointerDown={(tool, pointer) => {
+      sharing.pointerDown();
       if (!api || tool.type !== 'custom' || tool.customType !== 'fill') return;
       const elements = api.getSceneElementsIncludingDeleted();
       const target = fillTarget(elements, pointer.origin);
@@ -274,7 +278,8 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
         gridStep: appState.gridStep, gridModeEnabled: appState.gridModeEnabled,
       }, files, 'local'));
       document.appState.objectsSnapModeEnabled = appState.objectsSnapModeEnabled;
-      onChange(JSON.stringify(document));
+      if (room) sharing.changed(document, appState);
+      else onChange(JSON.stringify(document));
       const selected = elements.filter(element => !element.isDeleted && appState.selectedElementIds[element.id]);
       const targets = selected.filter(element => element.type !== 'text' || !element.containerId);
       onSelectionChange(targets.length === 1 ? { id: targets[0].id, type: targets[0].type } : null);
@@ -300,6 +305,7 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
       });
       const elementMap = new Map(elements.map(element => [element.id, element]));
       onSceneChange({
+        viewport: { x: appState.scrollX, y: appState.scrollY, zoom: appState.zoom.value },
         width: appState.width, height: appState.height,
         isEditing: !!appState.editingTextElement || !!appState.multiElement || !!appState.newElement || !!appState.openDialog,
         elements: elements.filter(element => !element.isDeleted && !(element.type === 'text' && element.containerId)).map(element => {

@@ -6,3 +6,4 @@ public/excalidraw/
 .env.*
 !.env.example
 .DS_Store
+.whiteboard-data/

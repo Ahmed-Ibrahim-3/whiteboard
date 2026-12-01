@@ -23,6 +23,7 @@ export interface CanvasElementBounds extends CanvasElementInfo {
 }
 
 export interface CanvasScene {
+  viewport: { x: number; y: number; zoom: number };
   elements: readonly CanvasElementBounds[];
   width: number;
   height: number;

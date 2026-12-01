@@ -1,0 +1,24 @@
+.share-dialog { border: 1px solid #d8e0d8; border-radius: 14px; padding: 22px; width: min(390px, calc(100vw - 28px)); color: #233b37; box-shadow: 0 16px 64px #233b3729; }
+.share-dialog::backdrop { background: #1e332d40; }
+.share-dialog h2 { margin: 0; font-size: 20px; }
+.share-dialog p, .share-dialog li { font-size: 13px; line-height: 1.5; }
+.share-dialog p { color: #556960; }
+.share-dialog label { display: block; font-size: 12px; font-weight: 600; margin: 16px 0 6px; }
+.share-dialog input { width: 100%; min-width: 0; border: 1px solid #d1dcd5; padding: 9px; border-radius: 6px; font-size: 14px; color: inherit; }
+.share-dialog h3 { font-size: 13px; margin-top: 22px; }
+.share-dialog ul { list-style: none; margin: 0; padding: 0; }
+.share-dialog li, .online-count, .online-dots { display: flex; align-items: center; gap: 6px; }
+.member-dot, .online-dots i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.online-dots { gap: 0; }
+.online-dots i + i { margin-left: -3px; outline: 1px solid white; }
+.invite-field > div, .share-actions { display: flex; align-items: center; gap: 8px; }
+.invite-field button { white-space: nowrap; }
+#invite-code { font-family: ui-monospace, monospace; letter-spacing: .08em; }
+.share-actions { margin-top: 20px; justify-content: space-between; }
+.share-dialog [role=alert] { color: #944028; }
+.remote-cursors { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.remote-cursor { position: absolute; top: 0; left: 0; transition: transform 45ms linear; }
+.cursor-name { position: absolute; left: 11px; top: 14px; border-radius: 2px 9px 9px 9px; padding: 3px 8px; color: white; font: 600 11px/1.4 system-ui,sans-serif; white-space: pre; box-shadow: 0 1px 4px #1232; }
+.remote-laser { display: block; width: 12px; height: 12px; border: 3px solid currentColor; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+@media(max-width:640px) { .online-dots { display: none; } .app-header:has(.online-count) .brand { display: none; } }
+.leave-room { margin-top: 16px; }

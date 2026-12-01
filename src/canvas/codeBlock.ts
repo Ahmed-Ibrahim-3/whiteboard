@@ -40,7 +40,6 @@ const colors: Record<string, string> = {
   comment: '#a2acbe', meta: '#a2acbe', attr: '#ffb4cd', name: '#ffb4cd', 'selector-tag': '#ffb4cd',
 };
 
-/** Paint source text as an image that the canvas can move, resize, and export. */
 export function renderCodeBlock({ code, language }: CodeBlock) {
   const source = code.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   const runs: Array<{ text: string; color: string }> = [];
@@ -48,7 +47,6 @@ export function renderCodeBlock({ code, language }: CodeBlock) {
     runs.push({ text: source, color: ink });
   } else {
     const highlighted = hljs.highlight(source, { language, ignoreIllegals: true }).value;
-    // Highlight.js escapes source. Read only the resulting text and token colors.
     const tree = new DOMParser().parseFromString(`<body>${highlighted}</body>`, 'text/html');
     function read(node: Node, color: string) {
       if (node.nodeType === Node.TEXT_NODE) {

@@ -3,6 +3,12 @@ import { CanvasStudio } from './canvas/CanvasStudio';
 import type { CanvasDocument, CanvasElementInfo, CanvasHandle, CanvasSelection } from './canvas/types';
 import { createBoard, emptyMetadata, loadBoard, saveBoard } from './boards/storage';
 import type { Board, ResearchMetadata } from './boards/storage';
+import { RoomSession } from './live/RoomSession';
+import type { RoomStatus } from './live/RoomSession';
+import type { Member } from './live/protocol';
+import { palette } from './live/protocol';
+import { ShareDialog, inviteCode, inviteLink } from './live/ShareDialog';
+import './live/sharing.css';
 import { ResearchPanel } from './research/ResearchPanel';
 import { getResearchEntries } from './research/model';
 
@@ -20,6 +26,19 @@ export function App() {
   const [panelOpen, setPanelOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches);
   const [selection, setSelection] = useState<CanvasSelection | null>(null);
   const [elements, setElements] = useState<readonly CanvasElementInfo[]>([]);
+  const [linkCode] = useState(() => location.hash.startsWith('#board=') ? inviteCode(location.hash) : '');
+  const [dialog, setDialog] = useState<'join' | 'share' | null>(linkCode ? 'join' : null);
+  const [shareError, setShareError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [displayName, setDisplayName] = useState(() => {
+    try { return localStorage.getItem('research-board.display-name') ?? ''; } catch { return ''; }
+  });
+  const [room, setRoom] = useState<RoomSession>();
+  const attempt = useRef<RoomSession>();
+  const creation = useRef<AbortController>();
+  const [sharedInitial, setSharedInitial] = useState<CanvasDocument | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [status, setStatus] = useState<RoomStatus>({ label: '', pending: false, connected: false });
   const canvas = useRef<CanvasHandle>(null);
   const lastDocument = useRef<CanvasDocument | null>(null);
   const hasInitialChange = useRef(false);
@@ -39,16 +58,17 @@ export function App() {
   const openResearch = useCallback(() => setPanelOpen(true), []);
 
   const save = useCallback(() => {
+    if (room) return;
     try {
       setBoard(saveBoard(board, window.localStorage));
       setDirty(false);
       setError(null);
     } catch { setError('Could not save in this browser. Storage may be full or unavailable. Your changes are still on the canvas.'); }
-  }, [board]);
+  }, [board, room]);
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (dirty) event.preventDefault();
+      if (room ? status.pending : dirty) event.preventDefault();
     };
     const keyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -62,7 +82,70 @@ export function App() {
       window.removeEventListener('beforeunload', beforeUnload);
       window.removeEventListener('keydown', keyDown);
     };
-  }, [dirty, ready, save]);
+  }, [dirty, ready, save, room, status.pending]);
+
+  useEffect(() => () => { attempt.current?.close(); creation.current?.abort(); }, []);
+
+  function closeDialog() {
+    if (!room) {
+      creation.current?.abort();
+      attempt.current?.close();
+      attempt.current = undefined;
+      if (location.hash.startsWith('#board=')) history.replaceState(null, '', location.pathname + location.search);
+    }
+    setDialog(null); setBusy(false); setShareError('');
+  }
+  async function enterRoom(name: string, code?: string) {
+    setBusy(true); setShareError('');
+    const creating = !code;
+    const controller = new AbortController();
+    creation.current = controller;
+    try {
+      if (dirty) {
+        try { saveBoard(board, localStorage); setDirty(false); }
+        catch {
+          if (!creating) throw new Error('Your private changes could not be saved in this browser. Save them before joining another board.');
+        }
+      }
+      if (!code) {
+        const response = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(board), signal: controller.signal });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? 'Could not share this board.');
+        code = result.code as string;
+      }
+      if (controller.signal.aborted) return;
+      const sharedCode = code;
+      let joined = false;
+      const session = new RoomSession(code, name, {
+        onBoard(next) {
+          if (!joined) {
+            joined = true;
+            setSharedInitial(JSON.stringify(next.scene)); setRoom(session); setDirty(false); setError(null);
+            setSelection(null); setElements([]); setReady(false); setBusy(false);
+            setDisplayName(name);
+            try { localStorage.setItem('research-board.display-name', name); } catch { /* Session still has a name. */ }
+            history.replaceState(null, '', inviteLink(sharedCode));
+            setDialog(creating ? 'share' : null);
+          }
+          setBoard(current => ({ ...current, title: next.title, research: next.research }));
+        },
+        onMembers: setMembers,
+        onStatus(next) {
+          setStatus(next);
+          if (!joined && attempt.current === session && next.label === 'Connecting…')
+            setShareError('Waiting for the sharing service…');
+        },
+        onInvalid() { setShareError('Board not found. Check the invitation code.'); setBusy(false); },
+      });
+      attempt.current?.close(); attempt.current = session; session.connect();
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setShareError(cause instanceof Error ? cause.message : 'Could not connect to this board.');
+      }
+    }
+  }
 
   const researchCount = getResearchEntries(elements, board.research).length;
   function updateMetadata(patch: Partial<ResearchMetadata>) {
@@ -70,7 +153,7 @@ export function App() {
     setBoard(current => ({ ...current, research: { ...current.research,
       [selection.id]: { ...(current.research[selection.id] ?? emptyMetadata), ...patch },
     } }));
-    setDirty(true);
+    if (room) room.edit({ research: [{ id: selection.id, set: patch }] }); else setDirty(true);
   }
 
   return <div className="app">
@@ -79,22 +162,27 @@ export function App() {
       <div className="board-heading">
         <label className="sr-only" htmlFor="board-title">Board title</label>
         <input id="board-title" value={board.title} maxLength={120} onChange={event => {
-          setBoard(current => ({ ...current, title: event.target.value })); setDirty(true);
+          const title = event.target.value;
+          setBoard(current => ({ ...current, title }));
+          if (room) room.edit({ title }); else setDirty(true);
         }} />
-        <span className="save-state" role="status"><span className={dirty || error ? 'status-dot unsaved' : 'status-dot'} />
-          {error ? 'Save needs attention' : dirty ? 'Unsaved changes' : board.updatedAt ? 'Saved in this browser' : 'Local board · not saved yet'}
+        <span className="save-state" role="status"><span className={(room ? !status.connected || status.pending : dirty || error) ? 'status-dot unsaved' : 'status-dot'} />
+          {room ? status.label : error ? 'Save needs attention' : dirty ? 'Unsaved changes' : board.updatedAt ? 'Saved in this browser' : 'Local board · not saved yet'}
         </span>
       </div>
       <div className="header-actions">
         <button className="secondary research-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(value => !value)}>Research{researchCount > 0 && <span className="research-count">{researchCount}</span>}</button>
-        <button className="primary" disabled={!ready} onClick={save}>Save board</button>
+        {room && <button className="online-count secondary" onClick={() => setDialog('share')} aria-label={members.length + (members.length === 1 ? ' person online' : ' people online')}>
+          <span className="online-dots" aria-hidden="true">{members.slice(0, 3).map(p => <i key={p.id} style={{ background: palette[p.color] }}/>)}</span>{members.length} online</button>}
+        <button className={room ? 'primary' : 'secondary'} disabled={!ready} onClick={() => { setShareError(''); setDialog('share'); }}>Share</button>
+        {!room && <button className="primary" disabled={!ready} onClick={save}>Save board</button>}
       </div>
     </header>
     {error && <div className="error-banner" role="alert">{error}</div>}
     <main className="workspace">
       <section className="canvas-area" aria-label="Research canvas">
         <div className="canvas-editor">
-          <CanvasStudio ref={canvas} initialDocument={initial.board.canvas} onChange={handleChange}
+          <CanvasStudio key={room?.code ?? 'local'} room={room} ref={canvas} initialDocument={room ? sharedInitial : initial.board.canvas} onChange={handleChange}
             onSelectionChange={handleSelection} onReady={handleReady} research={board.research}
             selectedElementId={selection?.id} onElementsChange={setElements} onResearchOpen={openResearch} />
         </div>
@@ -103,5 +191,9 @@ export function App() {
         onSelect={id => canvas.current?.selectElement(id, { scrollTo: true })} onEditText={id => canvas.current?.editElementText(id)}
         onClose={() => setPanelOpen(false)} />}
     </main>
+    {dialog && <ShareDialog mode={dialog} initialCode={linkCode} initialName={displayName} members={members}
+      self={room?.self} code={room?.code} error={shareError} busy={busy} pending={status.pending} onClose={closeDialog}
+      onLeave={() => { if (status.pending) return; history.replaceState(null, '', location.pathname + location.search); location.reload(); }}
+      onMode={mode => { setShareError(''); setDialog(mode); }} onSubmit={enterRoom}/>}
   </div>;
 }

@@ -1,4 +1,5 @@
-import type { CanvasDocument } from '../canvas/types';
+import { newId } from '../live/id.ts';
+import type { CanvasDocument } from '../canvas/types.ts';
 
 export const STORAGE_KEY = 'research-whiteboard.board.v1';
 export const researchKinds = ['source', 'observation', 'claim', 'question'] as const;
@@ -16,7 +17,7 @@ export interface Board {
 }
 
 export function createBoard(): Board {
-  return { schemaVersion: 1, id: crypto.randomUUID(), title: 'Untitled', updatedAt: null, canvas: null, research: {} };
+  return { schemaVersion: 1, id: newId(), title: 'Untitled', updatedAt: null, canvas: null, research: {} };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -51,7 +52,6 @@ export function loadBoard(storage: Pick<Storage, 'getItem'>): Board | null {
   return raw === null ? null : parseBoard(raw);
 }
 
-// Write once: a quota/permission failure leaves the previous saved board intact.
 export function saveBoard(board: Board, storage: Pick<Storage, 'setItem'>): Board {
   const saved = { ...board, updatedAt: new Date().toISOString() };
   storage.setItem(STORAGE_KEY, JSON.stringify(saved));
