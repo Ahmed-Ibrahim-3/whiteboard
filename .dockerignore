@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!index.html
+!tsconfig.json
+!vite.config.ts
+!src/
+!src/**
+!server/
+!server/**
+!scripts/
+!scripts/copy-fonts.mjs
+!scripts/import-boards.mjs
+!public/
+!public/**
+public/excalidraw/

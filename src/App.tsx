@@ -5,8 +5,8 @@ import { createBoard, emptyMetadata, loadBoard, saveBoard } from './boards/stora
 import type { Board, ResearchMetadata } from './boards/storage';
 import { RoomSession } from './live/RoomSession';
 import type { RoomStatus } from './live/RoomSession';
-import type { Member } from './live/protocol';
-import { palette } from './live/protocol';
+import type { ChatMessage, Member } from './live/protocol';
+import { CollaborationPanel } from './live/CollaborationPanel';
 import { ShareDialog, inviteCode, inviteLink } from './live/ShareDialog';
 import './live/sharing.css';
 import { ResearchPanel } from './research/ResearchPanel';
@@ -23,10 +23,16 @@ export function App() {
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState(initial.error);
   const [ready, setReady] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(() => window.matchMedia('(min-width: 900px)').matches);
+  const [panel, setPanel] = useState<'research' | 'chat' | null>(() => window.matchMedia('(min-width: 900px)').matches ? 'research' : null);
+  const [inviting, setInviting] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [lastRead, setLastRead] = useState(0);
+  useEffect(() => {
+    if (panel === 'chat') setLastRead(messages.at(-1)?.id ?? 0);
+  }, [panel, messages]);
   const [selection, setSelection] = useState<CanvasSelection | null>(null);
   const [elements, setElements] = useState<readonly CanvasElementInfo[]>([]);
-  const [linkCode] = useState(() => location.hash.startsWith('#board=') ? inviteCode(location.hash) : '');
+  const [linkCode, setLinkCode] = useState(() => location.hash.startsWith('#board=') ? inviteCode(location.hash) : '');
   const [dialog, setDialog] = useState<'join' | 'share' | null>(linkCode ? 'join' : null);
   const [shareError, setShareError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,7 +61,7 @@ export function App() {
     setSelection(current => current?.id === next?.id ? current : next);
   }, []);
   const handleReady = useCallback(() => setReady(true), []);
-  const openResearch = useCallback(() => setPanelOpen(true), []);
+  const openResearch = useCallback(() => setPanel('research'), []);
 
   const save = useCallback(() => {
     if (room) return;
@@ -85,6 +91,19 @@ export function App() {
   }, [dirty, ready, save, room, status.pending]);
 
   useEffect(() => () => { attempt.current?.close(); creation.current?.abort(); }, []);
+
+  useEffect(() => {
+    function openInvitation() {
+      if (room || !location.hash.startsWith('#board=')) return;
+      creation.current?.abort();
+      attempt.current?.close();
+      attempt.current = undefined;
+      setBusy(false);
+      setLinkCode(inviteCode(location.hash)); setDialog('join'); setShareError('');
+    }
+    window.addEventListener('hashchange', openInvitation);
+    return () => window.removeEventListener('hashchange', openInvitation);
+  }, [room]);
 
   function closeDialog() {
     if (!room) {
@@ -126,11 +145,12 @@ export function App() {
             setDisplayName(name);
             try { localStorage.setItem('research-board.display-name', name); } catch { /* Session still has a name. */ }
             history.replaceState(null, '', inviteLink(sharedCode));
-            setDialog(creating ? 'share' : null);
+            setDialog(null); setPanel('chat'); setInviting(creating);
           }
           setBoard(current => ({ ...current, title: next.title, research: next.research }));
         },
         onMembers: setMembers,
+        onChat: setMessages,
         onStatus(next) {
           setStatus(next);
           if (!joined && attempt.current === session && next.label === 'Connecting…')
@@ -147,6 +167,7 @@ export function App() {
     }
   }
 
+  const unread = messages.filter(m => m.id > lastRead && m.author !== room?.client).length;
   const researchCount = getResearchEntries(elements, board.research).length;
   function updateMetadata(patch: Partial<ResearchMetadata>) {
     if (!selection) return;
@@ -171,10 +192,13 @@ export function App() {
         </span>
       </div>
       <div className="header-actions">
-        <button className="secondary research-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(value => !value)}>Research{researchCount > 0 && <span className="research-count">{researchCount}</span>}</button>
-        {room && <button className="online-count secondary" onClick={() => setDialog('share')} aria-label={members.length + (members.length === 1 ? ' person online' : ' people online')}>
-          <span className="online-dots" aria-hidden="true">{members.slice(0, 3).map(p => <i key={p.id} style={{ background: palette[p.color] }}/>)}</span>{members.length} online</button>}
-        <button className={room ? 'primary' : 'secondary'} disabled={!ready} onClick={() => { setShareError(''); setDialog('share'); }}>Share</button>
+        <button className="secondary research-toggle" aria-expanded={panel === 'research'} onClick={() => setPanel(value => value === 'research' ? null : 'research')}>Research{researchCount > 0 && <span className="research-count">{researchCount}</span>}</button>
+        {room && <button className="secondary research-toggle" aria-expanded={panel === 'chat'} aria-controls="collaboration-panel"
+          onClick={() => setPanel(current => current === 'chat' ? null : 'chat')}>Chat{unread > 0 && <span className="research-count" aria-label={unread + (unread === 1 ? ' unread message' : ' unread messages')}>{unread}</span>}</button>}
+        <button className={room ? 'primary' : 'secondary'} disabled={!ready} onClick={() => {
+          if (room) { setPanel('chat'); setInviting(true); }
+          else { setShareError(''); setDialog('share'); }
+        }}>Share</button>
         {!room && <button className="primary" disabled={!ready} onClick={save}>Save board</button>}
       </div>
     </header>
@@ -187,13 +211,19 @@ export function App() {
             selectedElementId={selection?.id} onElementsChange={setElements} onResearchOpen={openResearch} />
         </div>
       </section>
-      {panelOpen && <ResearchPanel selection={selection} elements={elements} research={board.research} onChange={updateMetadata}
+      {panel === 'research' && <ResearchPanel selection={selection} elements={elements} research={board.research} onChange={updateMetadata}
         onSelect={id => canvas.current?.selectElement(id, { scrollTo: true })} onEditText={id => canvas.current?.editElementText(id)}
-        onClose={() => setPanelOpen(false)} />}
+        onClose={() => setPanel(null)} />}
+      {room && <CollaborationPanel room={room} members={members} messages={messages} status={status} open={panel === 'chat'}
+        inviting={inviting} onInvite={() => setInviting(value => !value)} onClose={() => setPanel(null)}
+        onLeave={() => { if (status.pending) return; history.replaceState(null, '', location.pathname + location.search); location.reload(); }}
+        jump={(x, y) => {
+          canvas.current?.centerOnPoint(x, y);
+          if (window.matchMedia('(max-width: 640px)').matches) setPanel(null);
+        }}/>}
     </main>
-    {dialog && <ShareDialog mode={dialog} initialCode={linkCode} initialName={displayName} members={members}
-      self={room?.self} code={room?.code} error={shareError} busy={busy} pending={status.pending} onClose={closeDialog}
-      onLeave={() => { if (status.pending) return; history.replaceState(null, '', location.pathname + location.search); location.reload(); }}
+    {dialog && <ShareDialog key={linkCode} mode={dialog} initialCode={linkCode} initialName={displayName}
+      error={shareError} busy={busy} onClose={closeDialog}
       onMode={mode => { setShareError(''); setDialog(mode); }} onSubmit={enterRoom}/>}
   </div>;
 }

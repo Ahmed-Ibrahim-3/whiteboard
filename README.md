@@ -2,6 +2,10 @@
 
 A collaborative research canvas. Built with React, TypeScript, and the open-source Excalidraw editor.
 
+## Deploy for devices on different networks
+
+Use the included Docker Compose deployment for a public HTTPS address, secure live collaboration, and durable PostgreSQL storage. The launch guide covers hosting, importing existing shared boards, and testing from Wi-Fi and mobile data. [Public deployment guide](deploy/README.md)
+
 ## Run locally
 
 Use Node.js 24 (see `.nvmrc`) and npm:
@@ -27,7 +31,9 @@ Private boards use explicit saves in browser storage. The header shows unsaved c
 
 1. Choose **Share**, enter your display name, and select **Create invitation**. The shared board starts with the current canvas, images, title, and research annotations.
 2. Send **Copy link** or **Copy code** to a collaborator. They can open the link, or open the same whiteboard server and choose **Share → Join with a code**. Each person enters their own display name.
-3. Draw or annotate in either session. The online count opens the participant list. Coloured cursor labels follow each person's position as you pan and zoom. Shared edits save automatically. **Return to private board** opens your browser's local board again.
+3. Draw or annotate in either session. Shared edits save automatically. Open **Chat** to message the board or see who is online. Press Enter to send and Shift+Enter to start a new line. Each board keeps its latest 100 messages for people who join or reconnect.
+4. Click the cursor beside a participant to centre your view on their latest canvas position at your current zoom. The button becomes available after they point at the canvas.
+5. **Share** opens the invitation link and code in the chat panel. **Return to private board** reopens your browser's local board.
 
 For two browsers on the same computer, the default local URL works. For two devices on the same network, run `npm run dev -- --host 0.0.0.0` and open Vite's **Network** URL on the host device **before copying the invitation**. A localhost link points each recipient at their own computer. For a built local preview use `npm run build` followed by `npm run preview -- --host 0.0.0.0`. Internet sharing requires a reachable host serving the app and forwarding WebSocket upgrades for `/api/live`. Serve over HTTPS for internet use.
 

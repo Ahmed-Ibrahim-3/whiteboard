@@ -15,10 +15,23 @@ export interface Patch {
 }
 export interface Pointer { x: number; y: number; tool: 'pointer' | 'laser' }
 export interface Member { id: string; name: string; color: number }
+export interface Presence extends Member { lastPointer?: Pointer; pointerVisible?: boolean }
+export interface ChatMessage {
+  id: number;
+  author: string;
+  name: string;
+  color: number;
+  text: string;
+  sentAt: number;
+}
+export const chatHistoryLimit = 100;
+export const chatTextLimit = 2000;
 export type RoomEvent =
-  | { type: 'welcome'; board: SharedBoard; revision: number; acknowledged: number; self: string }
+  | { type: 'welcome'; board: SharedBoard; revision: number; acknowledged: number; self: string; chat: ChatMessage[]; chatAcknowledged: number }
   | { type: 'accepted'; patch: Patch; revision: number; client: string; seq: number }
-  | { type: 'roster'; members: Member[] }
+  | { type: 'roster'; members: Presence[] }
+  | { type: 'chat'; message: ChatMessage; seq: number }
+  | { type: 'chat-rejected' }
   | { type: 'cursor'; id: string; pointer: Pointer | null }
   | { type: 'error'; message: string };
 

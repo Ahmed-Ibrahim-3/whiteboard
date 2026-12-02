@@ -71,6 +71,7 @@ export interface CanvasHandle {
   selectElement(id: string, options?: { scrollTo?: boolean }): void;
   addTextCard(): void;
   fitToContent(): void;
+  centerOnPoint(x: number, y: number): void;
   setTool(tool: CanvasTool): void;
   setStyle(style: Partial<CanvasStyle>): void;
   setZoom(zoom: number): void;

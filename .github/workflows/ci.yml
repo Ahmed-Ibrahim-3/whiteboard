@@ -16,3 +16,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Check production HTTPS, WebSockets and PostgreSQL
+        run: bash scripts/check-deployment.sh

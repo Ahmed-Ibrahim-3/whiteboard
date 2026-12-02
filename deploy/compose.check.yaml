@@ -1,0 +1,21 @@
+# Local integration test overlay. The database is disposable.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: board
+      POSTGRES_PASSWORD: integration-test
+      POSTGRES_DB: whiteboard
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "board", "-d", "whiteboard"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+  board:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PUBLIC_ORIGIN: https://localhost:18443

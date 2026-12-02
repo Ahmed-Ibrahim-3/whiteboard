@@ -186,6 +186,12 @@ export const CanvasAdapter = forwardRef<CanvasHandle, Props>(function CanvasAdap
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
     },
+    centerOnPoint(x, y) {
+      if (!api) return;
+      const { width, height, zoom } = api.getAppState();
+      api.updateScene({ appState: { scrollX: width / (2 * zoom.value) - x, scrollY: height / (2 * zoom.value) - y },
+        captureUpdate: CaptureUpdateAction.NEVER });
+    },
     fitToContent() { api?.scrollToContent(undefined, { fitToContent: true, maxZoom: 1 }); },
     setStyle(patch) {
       if (!api) return;

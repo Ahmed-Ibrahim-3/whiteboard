@@ -48,16 +48,25 @@ async function start() {
   return { url, connect, stop };
 }
 
-it('checks invitations, persists before broadcasting, and recovers a missed acknowledgment after restart', async () => {
+async function useTestStorage() {
   const dir = await mkdtemp(join(tmpdir(), 'board-room-test-'));
   cleanup.push(() => rm(dir, { recursive: true, force: true }));
   vi.stubEnv('BOARD_DATA_DIR', dir);
   vi.stubEnv('DATABASE_URL', '');
-  const service = await start();
-  const response = await fetch('http://' + service.url + '/api/rooms', { method: 'POST',
+}
+
+async function createInvitation(url: string): Promise<string> {
+  const response = await fetch('http://' + url + '/api/rooms', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(createBoard()) });
   expect(response.status).toBe(201);
   const { code } = await response.json();
+  return code;
+}
+
+it('checks invitations, persists before broadcasting, and recovers a missed acknowledgment after restart', async () => {
+  await useTestStorage();
+  const service = await start();
+  const code = await createInvitation(service.url);
   const bad = await service.connect('AAAAAAAAAAAA', 'c'.repeat(32));
   expect((await once(bad.socket, 'close'))[0]).toBe(1008);
   const owner = await service.connect(code, 'a'.repeat(32));
@@ -76,4 +85,41 @@ it('checks invitations, persists before broadcasting, and recovers a missed ackn
   expect((await returned.wait('welcome')).revision).toBe(1);
   returned.socket.send(JSON.stringify({ type: 'edit', seq: 2, patch: { title: 'Continued' } }));
   expect((await returned.wait('accepted')).revision).toBe(2);
+});
+
+it('keeps chat scoped to its board and restores chat and cursor context for joining participants', async () => {
+  await useTestStorage();
+  const service = await start();
+  const code = await createInvitation(service.url);
+  const author = 'a'.repeat(32);
+  const owner = await service.connect(code, author);
+  await owner.wait('welcome');
+  owner.socket.send(JSON.stringify({ type: 'cursor', pointer: { x: 123, y: -57, tool: 'pointer' } }));
+  const sendChat = (seq: number, text: string) => owner.socket.send(JSON.stringify({ type: 'chat', seq, text, name: 'Different name' }));
+  sendChat(1, '   ');
+  await owner.wait('chat-rejected');
+  sendChat(1, '  First finding  ');
+  const { message } = await owner.wait('chat');
+  expect(message).toMatchObject({ id: 1, author, name: 'Guest', text: 'First finding' });
+
+  const peer = await service.connect(code, 'b'.repeat(32));
+  expect((await peer.wait('welcome')).chat).toEqual([message]);
+  expect((await peer.wait('roster')).members).toContainEqual(expect.objectContaining({
+    lastPointer: { x: 123, y: -57, tool: 'pointer' }, pointerVisible: true,
+  }));
+  sendChat(2, 'Reply here');
+  expect((await peer.wait('chat')).message.text).toBe('Reply here');
+  owner.socket.send(JSON.stringify({ type: 'edit', seq: 1, patch: { title: 'Research' } }));
+  await peer.wait('accepted');
+  const other = await service.connect(await createInvitation(service.url), 'c'.repeat(32));
+  expect((await other.wait('welcome')).chat).toEqual([]);
+
+  await service.stop();
+  const restarted = await start();
+  const returned = await restarted.connect(code, author);
+  const restored = await returned.wait('welcome');
+  expect(restored.chat.map(m => m.text)).toEqual(['First finding', 'Reply here']);
+  expect(restored).toMatchObject({ chatAcknowledged: 2, revision: 1 });
+  returned.socket.send(JSON.stringify({ type: 'chat', seq: 2, text: 'Reply here' }));
+  expect((await returned.wait('welcome')).chat).toHaveLength(2);
 });
