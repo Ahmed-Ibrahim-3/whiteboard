@@ -2,7 +2,21 @@
 
 A collaborative research canvas. Built with React, TypeScript, and the open-source Excalidraw editor.
 
-## Deploy for devices on different networks
+## Try the Cloudflare version locally
+
+Use Node.js 24. Run these commands from the project directory.
+
+```sh
+npm ci
+npm run build
+npm run dev:cloudflare
+```
+
+Open the local address printed by Wrangler, usually http://127.0.0.1:8787. Choose **Share**, create an invitation, and open the link in a private browser window. Give the second participant a different name. Draw a note, send a chat message, and try the cursor button beside their name. Stop and restart the same command, then reopen the invitation to recover the board and its chat. Local room data is saved under `.wrangler/state/`. A private board stays in the browser profile and origin where it was saved.
+
+The preview runs entirely on your computer. A localhost invitation works in other browser sessions on that computer. Testing across networks requires a reachable deployment. [Cloudflare architecture, verification and import guide](cloudflare/README.md)
+
+## Docker deployment for devices on different networks
 
 Use the included Docker Compose deployment for a public HTTPS address, secure live collaboration, and durable PostgreSQL storage. The launch guide covers hosting, importing existing shared boards, and testing from Wi-Fi and mobile data. [Public deployment guide](deploy/README.md)
 
@@ -40,7 +54,7 @@ For two browsers on the same computer, the default local URL works. For two devi
 ### Shared state and recovery
 
 - The invitation is an edit credential. Anyone who has it can enter the room. Display names identify a session on the canvas. The server stores a hash of the invitation code. Room codes are included in the invitation URL fragment.
-- A single TypeScript room service handles board creation and WebSocket sessions. Each accepted edit has a board revision. The service serialises edits per board, persists them, then acknowledges the author and broadcasts to the room. Updates address stable element IDs and individual changed properties. Independent properties merge. For the same property, the most recently accepted edit wins. A stale modification cannot restore a deleted shape. Undo can explicitly restore it.
+- Both hosting options use the same TypeScript board format and edit protocol. On Cloudflare, each board has its own room. On Docker, the Node service manages all open rooms. Each accepted edit has a board revision. The service serialises edits per board, persists them, then acknowledges the author and broadcasts to the room. Updates address stable element IDs and individual changed properties. Independent properties merge. For the same property, the most recently accepted edit wins. A stale modification cannot restore a deleted shape. Undo can explicitly restore it.
 - Cursors and the online roster are transient. Zoom, pan, selection and text focus belong to each user. Incoming canvas updates wait until a local drawing or text interaction finishes. Images and code blocks travel with their file data.
 - A disconnected tab queues its committed edits in memory. When it reconnects, it receives the latest snapshot and the last acknowledged edit number, then replays pending edits. Keep the tab open until **All changes synced** appears. Closing a tab with pending changes prompts before leaving.
 - Shared boards survive server restarts. By default, Node 24 stores them in SQLite under `.whiteboard-data/`. Set `BOARD_DATA_DIR` to use a different persistent directory. Set `DATABASE_URL` in the server environment to use PostgreSQL instead. The database role needs permission to create the `shared_boards` table on first use. This version runs one collaboration service process and stores one snapshot per board with a 24 MB limit including embedded files.

@@ -14,5 +14,5 @@ curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --cacert "$temp_dir/root
 export NODE_EXTRA_CA_CERTS="$temp_dir/root.crt"
 node scripts/check-release.mjs exercise "$temp_dir/room.json"
 "${compose[@]}" restart board
-"${compose[@]}" up -d --wait
+"${compose[@]}" up -d --no-deps --no-recreate --wait board
 node scripts/check-release.mjs reopen "$temp_dir/room.json"

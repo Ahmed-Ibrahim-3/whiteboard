@@ -8,5 +8,5 @@ export default defineConfig({
     configureServer(server) { if (server.httpServer) server.middlewares.use(roomService(server.httpServer)); },
     configurePreviewServer(server) { server.middlewares.use(roomService(server.httpServer)); },
   }],
-  server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.whiteboard-data/**', '**/*.sqlite*'] } },
+  server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.dev.vars*', '**/.wrangler/**', '**/.whiteboard-data/**', '**/*.sqlite*'] } },
 });

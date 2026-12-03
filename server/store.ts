@@ -1,8 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ChatMessage, SharedBoard } from '../src/live/protocol.ts';
+import type { SavedRoom } from '../src/live/protocol.ts';
 
-export interface SavedRoom { board: SharedBoard; revision: number; receipts: Record<string, number>; chat?: ChatMessage[]; chatReceipts?: Record<string, number> }
 export interface RoomStore {
   get(key: string): Promise<SavedRoom | undefined>;
   create(key: string, room: SavedRoom): Promise<void>;

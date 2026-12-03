@@ -7,3 +7,8 @@ public/excalidraw/
 !.env.example
 .DS_Store
 .whiteboard-data/
+
+.wrangler/
+.dev.vars
+.dev.vars.*
+cloudflare/runtime.d.ts

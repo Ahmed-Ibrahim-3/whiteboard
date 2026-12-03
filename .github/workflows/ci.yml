@@ -7,6 +7,14 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      import-fixture:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,5 +24,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npm run check:cloudflare
+      - run: npm run test:cloudflare
+        env:
+          CF_TEST_POSTGRES_URL: postgres://postgres:fixture@127.0.0.1:${{ job.services.import-fixture.ports[5432] }}/postgres
       - name: Check production HTTPS, WebSockets and PostgreSQL
         run: bash scripts/check-deployment.sh

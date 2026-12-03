@@ -1,10 +1,17 @@
-import type { Board, ResearchMetadata } from '../boards/storage.ts';
-import { emptyMetadata } from '../boards/storage.ts';
+import type { Board, ResearchMetadata } from '../boards/document.ts';
+import { emptyMetadata } from '../boards/document.ts';
 
 export type Fields = Record<string, unknown>;
 type Shape = Fields & { id: string; type: string; version?: number; index?: string };
 export interface Scene { elements: Shape[]; files: Record<string, Fields>; appState: Fields }
 export interface SharedBoard { title: string; scene: Scene; research: Board['research'] }
+export interface SavedRoom {
+  board: SharedBoard;
+  revision: number;
+  receipts: Record<string, number>;
+  chat?: ChatMessage[];
+  chatReceipts?: Record<string, number>;
+}
 export interface ElementChange { id: string; create?: Shape; set?: Fields; unset?: string[]; remove?: true }
 export interface Patch {
   elements?: ElementChange[];
@@ -63,6 +70,11 @@ export function sceneDiff(before: Scene, after: Scene): Patch {
   return { ...(elements.length && { elements }), ...(Object.keys(files).length && { files }), ...(Object.keys(paper).length && { paper }) };
 }
 
+export function compareElements(a: Pick<Shape, 'index' | 'id'>, b: Pick<Shape, 'index' | 'id'>) {
+  const left = a.index ?? '', right = b.index ?? '';
+  return left < right ? -1 : left > right ? 1 : a.id.localeCompare(b.id, 'en');
+}
+
 export function applyPatch(board: SharedBoard, patch: Patch): SharedBoard {
   let scene = board.scene;
   if (patch.elements?.length) {
@@ -77,10 +89,7 @@ export function applyPatch(board: SharedBoard, patch: Patch): SharedBoard {
         map.set(change.id, next);
       }
     }
-    const elements = [...map.values()].sort((a, b) => {
-      const left = a.index ?? '', right = b.index ?? '';
-      return left < right ? -1 : left > right ? 1 : a.id.localeCompare(b.id, 'en');
-    });
+    const elements = [...map.values()].sort(compareElements);
     scene = { ...scene, elements };
   }
   if (patch.files) scene = { ...scene, files: { ...scene.files, ...patch.files } };

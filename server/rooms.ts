@@ -3,10 +3,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { applyPatch, chatHistoryLimit, chatTextLimit, codePattern, palette, sceneFrom } from '../src/live/protocol.ts';
-import type { Presence, Pointer, RoomEvent } from '../src/live/protocol.ts';
+import type { Presence, Pointer, RoomEvent, SavedRoom } from '../src/live/protocol.ts';
 import { parseBoard } from '../src/boards/storage.ts';
 import { openStore } from './store.ts';
-import type { RoomStore, SavedRoom } from './store.ts';
+import type { RoomStore } from './store.ts';
 import { record, validPatch } from './validate.ts';
 
 const LIMIT = 24 * 1024 * 1024;

@@ -1,6 +1,6 @@
 import { paperKeys } from '../src/live/protocol.ts';
 import type { Patch } from '../src/live/protocol.ts';
-import { researchKinds } from '../src/boards/storage.ts';
+import { researchKinds } from '../src/boards/document.ts';
 
 const unsafe = new Set(['__proto__', 'constructor', 'prototype']);
 const allowedShapeTypes = new Set(['rectangle','diamond','ellipse','text','arrow','line','freedraw','image','frame','magicframe','embeddable','iframe']);

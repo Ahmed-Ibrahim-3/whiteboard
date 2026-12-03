@@ -56,7 +56,7 @@ export class RoomSession {
     this.status();
     const url = new URL('/api/live', location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, ['board-v1', 'invite.' + this.code]);
     this.socket = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: 'join', code: this.code, client: this.client, name: this.name }));
     ws.onmessage = event => {
