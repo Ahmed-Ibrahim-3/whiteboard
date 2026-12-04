@@ -14,6 +14,7 @@
     "test": "vitest run",
     "postinstall": "node scripts/copy-fonts.mjs",
     "start": "node server/main.ts",
+    "predev:cloudflare": "npm run build",
     "dev:cloudflare": "wrangler dev --local --ip 127.0.0.1",
     "check:cloudflare": "wrangler types cloudflare/runtime.d.ts && tsc -p cloudflare/tsconfig.json",
     "test:cloudflare": "node --test scripts/cloudflare-check.mjs"

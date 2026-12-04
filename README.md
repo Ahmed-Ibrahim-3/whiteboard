@@ -2,34 +2,16 @@
 
 A collaborative research canvas. Built with React, TypeScript, and the open-source Excalidraw editor.
 
-## Try the Cloudflare version locally
-
-Use Node.js 24. Run these commands from the project directory.
-
-```sh
-npm ci
-npm run build
-npm run dev:cloudflare
-```
-
-Open the local address printed by Wrangler, usually http://127.0.0.1:8787. Choose **Share**, create an invitation, and open the link in a private browser window. Give the second participant a different name. Draw a note, send a chat message, and try the cursor button beside their name. Stop and restart the same command, then reopen the invitation to recover the board and its chat. Local room data is saved under `.wrangler/state/`. A private board stays in the browser profile and origin where it was saved.
-
-The preview runs entirely on your computer. A localhost invitation works in other browser sessions on that computer. Testing across networks requires a reachable deployment. [Cloudflare architecture, verification and import guide](cloudflare/README.md)
-
-## Docker deployment for devices on different networks
-
-Use the included Docker Compose deployment for a public HTTPS address, secure live collaboration, and durable PostgreSQL storage. The launch guide covers hosting, importing existing shared boards, and testing from Wi-Fi and mobile data. [Public deployment guide](deploy/README.md)
-
 ## Run locally
 
 Use Node.js 24 (see `.nvmrc`) and npm:
 
 ```sh
 npm ci
-npm run dev
+npm run dev -- host 0.0.0.0
 ```
 
-Open the Local URL Vite prints, normally http://127.0.0.1:5173. Dependencies are already installed in the initial checkout. `npm ci` also copies Excalidraw's fonts into the ignored `public/excalidraw/` directory, so fonts load locally.
+if you want to collaborate with different devices on your network, open the Network URL Vite prints. Dependencies are already installed in the initial checkout. `npm ci` also copies Excalidraw's fonts into the ignored `public/excalidraw/` directory, so fonts load locally.
 
 ## Try it out
 
@@ -39,7 +21,7 @@ Open the Local URL Vite prints, normally http://127.0.0.1:5173. Dependencies are
 4. Select the card's shape. In **Research**, choose a type and add a source and notes.
 5. Click **Save board** (or Cmd/Ctrl+S). Reload the page and select the same shape: its research context returns. Expand **Element details** to inspect the stable ID.
 
-Private boards use explicit saves in browser storage. The header shows unsaved changes and storage failures. Open the same origin to reopen your private board.
+Private boards use explicit saves in browser storage. The header shows unsaved changes and storage failures. 
 
 ## Share a board
 

@@ -17,7 +17,7 @@
 .studio-tool[aria-pressed=true], .studio-tool[aria-expanded=true] { background: #305c4e; color: #fffefb; box-shadow: 0 2px 5px #1d3d3315; }
 .studio-tool.note-tool:not(:hover) { color: #9a8046; }
 .tool-caret { position: absolute; right: 2px; top: 13px; font-size: 12px; opacity: .7; }
-.studio-empty { position: absolute; z-index: 1; left: 50%; top: 47%; transform: translate(-50%, -50%); width: min(450px, calc(100% - 180px)); text-align: center; pointer-events: none; }
+.studio-empty { position: absolute; z-index: 2; left: 50%; top: 47%; transform: translate(-50%, -50%); width: min(450px, calc(100% - 180px)); text-align: center; pointer-events: none; }
 .studio-empty h2 { color: #3f5745; font-size: 20px; font-weight: 550; margin: 0 0 12px; }
 .studio-empty p { color: #8b9180; font-size: 12px; line-height: 1.9; margin: 0 0 24px; }
 .empty-note-button { display: inline-flex; align-items: center; gap: 10px; pointer-events: auto; background: var(--studio-paper); color: #556c52; font-size: 11px; border: 1px solid #d8ddcb; border-radius: 7px; padding: 10px 14px; }
